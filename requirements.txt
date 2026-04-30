@@ -1,0 +1,8 @@
+numpy>=1.24
+plotly>=5.18
+pandas>=2.0
+scipy>=1.11
+kaleido>=0.2          # Plotly static image export
+pybind11>=2.11
+cmake>=3.18
+pytest>=7.4

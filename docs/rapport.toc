@@ -1,0 +1,21 @@
+\babel@toc {nil}{}\relax 
+\contentsline {section}{\numberline {1}Introduction}{2}{section.1}%
+\contentsline {section}{\numberline {2}Rappels statistiques et méthodes de Monte Carlo}{2}{section.2}%
+\contentsline {subsection}{\numberline {2.1}Principe de Monte Carlo}{2}{subsection.2.1}%
+\contentsline {subsection}{\numberline {2.2}Mesure de l'erreur d'estimation}{3}{subsection.2.2}%
+\contentsline {section}{\numberline {3}Evaluation de l'option asiatique par Monte Carlo}{4}{section.3}%
+\contentsline {subsection}{\numberline {3.1}Estimateur naïf et discrétisation}{4}{subsection.3.1}%
+\contentsline {subsubsection}{\numberline {3.1.1}Résultats numériques}{5}{subsubsection.3.1.1}%
+\contentsline {subsection}{\numberline {3.2}Variables antithétiques}{5}{subsection.3.2}%
+\contentsline {subsubsection}{\numberline {3.2.1}Principe}{5}{subsubsection.3.2.1}%
+\contentsline {subsubsection}{\numberline {3.2.2}Résultats numériques}{6}{subsubsection.3.2.2}%
+\contentsline {subsection}{\numberline {3.3}Variable de contrôle}{6}{subsection.3.3}%
+\contentsline {subsubsection}{\numberline {3.3.1}Principe de la méthode}{6}{subsubsection.3.3.1}%
+\contentsline {subsubsection}{\numberline {3.3.2}Choix de la variable de contrôle}{7}{subsubsection.3.3.2}%
+\contentsline {subsubsection}{\numberline {3.3.3}Résultats numériques}{9}{subsubsection.3.3.3}%
+\contentsline {subsection}{\numberline {3.4}Convergence}{10}{subsection.3.4}%
+\contentsline {section}{\numberline {4}Architecture technique}{11}{section.4}%
+\contentsline {subsection}{\numberline {4.1}Stack technologique}{11}{subsection.4.1}%
+\contentsline {subsection}{\numberline {4.2}Instructions de build}{11}{subsection.4.2}%
+\contentsline {subsection}{\numberline {4.3}Suite de tests}{12}{subsection.4.3}%
+\contentsline {section}{\numberline {5}Conclusion}{12}{section.5}%

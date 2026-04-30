@@ -1,0 +1,710 @@
+\documentclass[12pt, a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{babel}
+
+
+\usepackage{amsmath, amssymb, amsthm}
+\usepackage{mathtools}
+
+\usepackage[margin=2cm, top=2cm, bottom=2cm]{geometry}
+\usepackage{setspace}
+\onehalfspacing
+
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{colortbl}
+\usepackage{multirow}
+
+\usepackage{listings}
+\lstset{
+  basicstyle=\ttfamily\footnotesize,
+  keywordstyle=\color{blue!70!black}\bfseries,
+  commentstyle=\color{gray!80},
+  stringstyle=\color{orange!80!black},
+  breaklines=true,
+  frame=single,
+  framerule=0.4pt,
+  rulecolor=\color{gray!30},
+  backgroundcolor=\color{gray!5},
+  numbers=left,
+  numberstyle=\tiny\color{gray},
+  numbersep=8pt,
+  xleftmargin=15pt,
+  captionpos=b,
+}
+
+\usepackage[colorlinks=true, linkcolor=blue!60!black, citecolor=teal!60!black,
+            urlcolor=blue!70!black]{hyperref}
+
+\definecolor{mypurple}{RGB}{83,74,183}
+\definecolor{myteal}{RGB}{29,158,117}
+\definecolor{mycoral}{RGB}{216,90,48}
+\definecolor{myheader}{RGB}{30,30,70}
+\definecolor{rowgray}{RGB}{245,245,248}
+
+\theoremstyle{plain}
+\newtheorem{proposition}{Proposition}[section]
+\theoremstyle{definition}
+\newtheorem{definition}{Définition}[section]
+\newtheorem{remarque}{Remarque}[section]
+
+\newcommand{\E}{\mathbb{E}}
+\newcommand{\Q}{\mathbb{Q}}
+\newcommand{\Var}{\mathrm{Var}}
+\newcommand{\Cov}{\mathrm{Cov}}
+\newcommand{\N}{\mathcal{N}}
+\newcommand{\VRR}{\mathrm{VRR}}
+
+\usepackage{fancyhdr}
+\pagestyle{fancy}
+\fancyhf{}
+\renewcommand{\headrulewidth}{0.4pt}
+\fancyhead[L]{\small\color{gray} Monte Carlo -- Réduction de variance}
+\fancyhead[R]{\small\color{gray} Pricing d'Option asiatique}
+\fancyfoot[C]{\small\thepage}
+
+% ─────────────────────────────────────────────────────────────────────────────
+\begin{document}
+
+% ── Title page ────────────────────────────────────────────────────────────────
+\begin{titlepage}
+\centering
+\vspace*{1.8cm}
+{\color{myheader}\rule{\linewidth}{1.5pt}}\\[0.5cm]
+{\Huge\bfseries\color{myheader}
+  Méthodes de Monte Carlo\\[0.4cm]
+  et Réduction de Variance}\\[0.4cm]
+{\Large Évaluation par simulation d'une option asiatique arithmétique}\\[0.3cm]
+{\color{myheader}\rule{\linewidth}{1.5pt}}\\[1.8cm]
+
+\begin{tabular}{ll}
+  \textbf{Implémentation}  & Python (NumPy/SciPy) $+$ C++ (pybind11) $+$ CMake \\[4pt]
+  \textbf{Visualisations}  & Plotly (HTML interactif) $+$ Matplotlib \\[4pt]
+  \textbf{Tests}           & pytest (unitaires $+$ regression) \\[4pt]
+  \textbf{Année}           & 2026
+\end{tabular}
+
+\vfill
+{\color{gray}\small
+  Code source : \texttt{github.com/thibault-ai/monte-carlo-asian-option}
+}
+\end{titlepage}
+
+\tableofcontents
+\newpage
+
+% =============================================================================
+\section{Introduction}
+% =============================================================================
+
+Les options asiatiques, dont le payoff dépend de la \emph{moyenne} du
+sous-jacent sur une période, sont largement utilisées en finance de marché
+pour leur sensibilité amoindrie aux fluctuations ponctuelles de cours et leur
+coût plus faible par rapport aux options européennes classiques. Contrairement
+au cas des options européennes, il n'existe pas de formule fermée pour le prix de 
+l'option asiatique arithmétique sous le modèle de Black--Scholes, ce qui rend les 
+simulations de Monte Carlo incontournables. L'objectif de ce projet est triple :
+\begin{enumerate}
+  \item Implémenter un estimateur de Monte Carlo simple (naïf) et quantifier sa 
+  précision via l'erreur potentielle à un niveau de confiance de 95\,\%;
+  \item Réduire la variance de l'estimateur grâce à deux techniques classiques :
+        les \emph{variables antithétiques} et la \emph{variable de contrôle};
+  \item Comparer rigoureusement les trois méthodes sur la précision atteinte
+        et le temps de calcul.
+\end{enumerate}
+
+Pour les besoins du projet, on considère un mouvement brownien $(W_t)_{t \ge 0}$ sous 
+la mesure risque-neutre $\Q$. On considère que le sous-jacent suit la dynamique de
+Black--Scholes :
+\begin{equation}
+  S_t = S_0\exp\!\left[\left(r - \tfrac{\sigma^2}{2}\right)t + \sigma W_t\right],
+  \quad 0 \le t \le T,
+  \label{eq:GBM}
+\end{equation}
+avec les paramètres : $S_0 = 1$, $r = 0.01$, $\sigma = 0.2$, $T = 1$. On souhaite 
+donner un prix à l'option asiatique arithmétique de strike $K$ dont le payoff est :
+\begin{equation}
+  C_T^a = \left(\frac{1}{T}\int_0^T S_t\,dt - K\right)^{\!+},
+  \quad K \in \{0.8;\; 1;\; 1.2\}.
+  \label{eq:payoff}
+\end{equation}
+
+Le prix actualisé sous $\Q$ à la date $t=0$ est $C_0^a = e^{-rT}\E^\Q[C_T^a]$. Le pas 
+de discretisation considéré pour les simulations est $\Delta t = 0{,}01$, 
+et le nombre de trajectoires est fixé à $n = 10^5$.
+
+\section{Rappels statistiques et méthodes de Monte Carlo}
+
+\subsection{Principe de Monte Carlo}
+
+Dans la pratique, il arrive que l'on souhaite calculer ou estimer des quantités de la forme :
+\[
+\theta := \E[f(X)] = \int_{\mathbb{R}^d} f(x) \, \mathrm{d}P_X(x),
+\]
+où
+\begin{itemize}
+  \item $X$ est une variable aléatoire à valeurs dans $\mathbb{R}^d$ (dans notre 
+  cas, $X$ représente la trajectoire du sous-jacent sur la période $[0,T]$),
+  \item $f$ est une fonction mesurable de $\mathbb{R}^d$ dans $\mathbb{R}$ (dans 
+  notre cas, $f(X)$ est le payoff actualisé de l'option asiatique),
+  \item $P_X$ est la loi de la variable aléatoire $X$,
+  \item $\E[|f(X)|] < +\infty$.
+\end{itemize}
+
+La méthode la plus simple est la méthode de Monte Carlo. Elle consiste à simuler 
+une suite $(X_1, \ldots, X_n)$ dont les composantes ne sont pas obligatoirement 
+indépendantes, mais telles qu'une loi des grands nombres s'applique, c'est-à-dire que :
+\[
+\widehat{\theta}_n := \frac{1}{n} \sum_{k=1}^n f(X_k) \xrightarrow[n \to +\infty]{p.s.} \theta.
+\]
+
+Dans le cas d'une suite i.i.d. (identiquement et indépendamment distribuée), une telle 
+convergence s'obtient grâce à la loi forte des grands nombres.
+
+\begin{proposition}[Loi forte des grands nombres]
+\label{prop:LFGN}
+Soit $(X_k)_{1 \le k \le n}$ une suite i.i.d. de variables aléatoires réelles telle 
+que $\E(|X_1|) < +\infty$. Alors,
+\[
+\frac{1}{n} \sum_{k=1}^n X_k \xrightarrow[n \to +\infty]{p.s.} \E(X_1).
+\]
+\end{proposition}
+
+On y associera un théorème central limite qui permet d'avoir une mesure de 
+l'erreur d'estimation.
+
+\subsection{Mesure de l'erreur d'estimation}
+
+Soit $(X_k)_{1 \le k \le n}$ une suite de variables aléatoires réelles i.i.d. 
+telle que $\E(X_1^2) < +\infty$.
+
+\begin{proposition}[Théorème Central Limite]
+\label{prop:TCL}
+On a la convergence en loi :
+\[
+\sqrt{n}\left(\frac{1}{n}\sum_{k=1}^n X_k - \E(X_1)\right) \xrightarrow[n \to +\infty]{L} \mathcal{N}(0, \Var(X_1)).
+\]
+\end{proposition}
+
+Ce théorème fondamental permet d'établir des intervalles de confiance asymptotiques.
+
+\begin{proposition}[Intervalle de confiance asymptotique]
+\label{prop:IC}
+Soit $\alpha \in ]0,1[$. Soit $\Phi^{-1}(\alpha)$ le quantile de niveau $\alpha$ de
+la loi normale standard. Alors,
+\[
+\mathrm{IC}_{n}^{1-\alpha}[\E(X_1)] = \left[\overline{X}_n - \Phi^{-1}\left(1 - \frac{\alpha}{2}\right)\frac{\sigma}{\sqrt{n}},\,
+\overline{X}_n + \Phi^{-1}\left(1 - \frac{\alpha}{2}\right)\frac{\sigma}{\sqrt{n}}\right],
+\]
+où $\overline{X}_n := \frac{1}{n}\sum_{k=1}^n X_k$ et $\sigma^2 := \Var(X_1)$, est 
+un intervalle de confiance asymptotique sur $\E(X_1)$ de niveau $1-\alpha$, c'est-à-dire :
+\[
+\lim_{n \to +\infty} \mathbb{P}\left(\E(X_1) \in \mathrm{IC}_{n}^{1-\alpha}[\E(X_1)]\right) = 1 - \alpha.
+\]
+Pour $\alpha = 0{,}05$ (niveau de confiance à 95\%), on a $\Phi^{-1}(0{,}975) \approx 1{,}96$. Dans la pratique, 
+la variance \(\sigma^2\) est inconnue et on utilise l'estimateur empirique de variance :
+\[
+\widehat{\sigma}_n^2 = \frac{1}{n-1} \sum_{k=1}^n \left(X_k - \overline{X}_n\right)^2.
+\]
+
+\end{proposition}
+
+D'après ce résultat, il apparaît que la \textbf{précision} est typiquement de l'ordre $O(n^{-1/2})$ : 
+l'erreur d'estimation décroît comme $1/\sqrt{n}$, ce qui motiverait une augmentation quadratique de $n$ pour 
+gagner une décimale en précision. D'où l'importance majeure des techniques de \textbf{réduction de variance} pour 
+améliorer la précision sans devoir multiplier drastiquement le nombre de simulations.
+% =============================================================================
+\section{Evaluation de l'option asiatique par Monte Carlo}
+% =============================================================================
+
+\subsection{Estimateur naïf et discrétisation}
+
+Le payoff de l'option asiatique dépend de la moyenne temporelle
+du sous-jacent :
+\[
+  \bar{S} = \frac{1}{T} \int_0^T S_t \, dt.
+\]
+Pour approcher cette intégrale, on utilise des sommes de Riemann. Pour ce faire,
+on subdivise l'intervalle $[0,T]$ en $M$ intervalles égaux de longueur $\Delta t = T/M$. 
+En posant $t_k = k \Delta t$ pour $k = 0, \dots, M$ , l'approximation pour une trajectoire $i=1,...,n$ est :
+\[
+  \bar{S}^{(i)} \approx \frac{1}{T} \sum_{k=1}^M S^{(i)}_{t_k} \cdot \Delta t
+  = \frac{\Delta t}{T} \sum_{k=1}^M S^{(i)}_{t_k}
+  = \frac{1}{M} \sum_{k=1}^M S^{(i)}_{t_k}.
+\]
+Cette approximation converge vers l'intégrale continue quand $\Delta t \to 0$
+(resp. $M \to +\infty$), en vertu de la définition de l'intégrale de Riemann.
+
+Pour simuler les trajectoires, on utilise la dynamique donnée par l'équation (\ref{eq:GBM}).
+Les incréments logarithmiques sont indépendants et suivent :
+\[
+  \log S^{(i)}_{t_k} - \log S^{(i)}_{t_{k-1}}
+  \sim \mathcal{N}\!\left(\left(r - \frac{\sigma^2}{2}\right) \Delta t,\;
+  \sigma^2 \Delta t\right),
+\]
+plus précisément, cet incrément s'écrit :
+\[
+  \log S^{(i)}_{t_k} - \log S^{(i)}_{t_{k-1}} = \left(r - \frac{\sigma^2}{2}\right) \Delta t + \sigma \sqrt{\Delta t} \, Z^{(i)}_k,
+\]
+où $Z^{(i)}_k \overset{\mathrm{i.i.d.}}{\sim} \mathcal{N}(0,1)$ sont des variables
+aléatoires normales standards indépendantes utilisées pour générer ces incréments. 
+L'estimateur de Monte Carlo naïf du prix de l'option asiatique est alors :
+\begin{equation}
+  \widehat{C}_0^{\,\text{naïf}} = \frac{e^{-rT}}{n}\sum_{i=1}^{n}
+  \bigl(\bar{S}^{(i)} - K\bigr)^+.
+  \label{eq:naive}
+\end{equation}
+
+\begin{proposition}[Intervalle de confiance à 95\,\%]
+Par le théorème central limite, l'erreur potentielle sur cet estimateur 
+(demi-largeur de l'Intervalle de confiance) est :
+\[
+  \varepsilon_{95\%} = 1{,}96 \cdot \frac{e^{-rT}\,\widehat{\sigma}}{\sqrt{n}},
+  \quad \widehat{\sigma}^2 = \frac{1}{n-1}\sum_{i=1}^n
+  \Bigl[\bigl(\bar{S}^{(i)}-K\bigr)^+ - \widehat{C}_0^{\,\text{naïf}} \Bigr]^2.
+\]
+\end{proposition}
+
+\subsubsection{Résultats numériques}
+
+Le tableau ci-après montre que l'estimateur naïf reste relativement précis pour $K=0{,}8$ 
+et $K=1{,}0$ en valeur absolue, mais que l'incertitude relative augmente fortement lorsque 
+la prime (le prix de l'option) diminue. Pour $K=1{,}2$, la demi-largeur de l'intervalle de 
+confiance représente environ $3{,}4\,\%$ du prix estimé, ce qui rend l'estimation peu fiable 
+pour des décisions de marché. 
+
+\begin{table}[h!]
+\centering
+\caption{Estimateur naïf --- $n = 10^5$, $\Delta t = 0{,}01$.}
+\setlength{\tabcolsep}{10pt}
+\begin{tabular}{ccccc}
+\toprule
+$K$ & $\widehat{C}_0$ & $\pm\,\varepsilon_{95\%}$ & $\widehat{\sigma}^2$\\
+\midrule
+\rowcolor{rowgray}
+$0{,}8$ & $0{,}203803$ & $0{,}000712$ & $1{,}32 \times 10^{-2}$ \\
+$1{,}0$ & $0{,}048572$ & $0{,}000466$ & $5{,}65 \times 10^{-3}$ \\
+\rowcolor{rowgray}
+$1{,}2$ & $0{,}003800$ & $0{,}000129$ & $4{,}36 \times 10^{-4}$ \\
+\bottomrule
+\end{tabular}
+\label{tab:naive}
+\end{table}
+
+Par exemple, pour une position de $1\,000\,000$ contrats :
+
+\begin{itemize}
+  \item Pour $K=0{,}8$ : l'incertitude de $0{,}000712$ correspond à une variation potentielle 
+  de l'ordre de $712$ unités de prix ;
+  \item Pour $K=1{,}0$ : l'incertitude de $0{,}000466$ correspond à environ $466$ unités ;
+  \item Pour $K=1{,}2$ : l'incertitude de $0{,}000129$ correspond à environ $129$ unités.
+\end{itemize}
+
+Sur des portefeuilles plus larges, ces montants augmentent proportionnellement et peuvent 
+dépasser le coût de transaction ou la marge de bénéfice attendue. Ces écarts ne sont donc pas 
+négligeable, surtout si l'on cherche à comparer des stratégies ou à établir une 
+couverture de portefeuille. Dans la suite, on étudie deux techniques de réduction de variance : 
+les variables antithétiques et la variable de contrôle, afin d'améliorer la précision de 
+l'estimation sans devoir augmenter le nombre de simulations.
+
+% =============================================================================
+\subsection{Variables antithétiques}
+% =============================================================================
+
+\subsubsection{Principe}
+
+\begin{definition}[Estimateur antithétique]
+Pour chaque vecteur $\mathbf{Z}^{(i)} \sim \N(0, I_M)$ définit précédemment, 
+on associele vecteur opposé $-\mathbf{Z}^{(i)}$ et on définit la variable :
+\[
+  Y^{(i)} = \frac{f\!\left(\mathbf{Z}^{(i)}\right) +
+              f\!\left(-\mathbf{Z}^{(i)}\right)}{2},
+\]
+où $f(\mathbf{Z}) = (\bar{S}(\mathbf{Z}) - K)^+$.
+L'estimateur antithétique du prix de l'option asiatique est calculé comme suit : 
+$\widehat{C}_0^{\,\text{anti}} = \frac{e^{-rT}}{n}\sum_{i=1}^{n} Y^{(i)}$.
+\end{definition}
+
+\begin{proposition}[Variance de l'estimateur antithétique]
+\label{prop:var_anti}
+La variance de $Y^{(i)}$ est :
+\[
+  \Var(Y^{(i)}) = \frac{1}{4}\left[2\widehat{\sigma}^2 + 2\Cov(f(\mathbf{Z}), f(-\mathbf{Z}))\right]
+  = \frac{1}{2}\widehat{\sigma}^2 + \frac{1}{2}\Cov(f(\mathbf{Z}), f(-\mathbf{Z})).
+\]
+Pour $n$ paires indépendantes, l'estimateur antithétique a une variance qui vaut :
+\[
+  \Var\left(\widehat{C}_0^{\,\text{anti}}\right) = \frac{e^{-2rT}}{n} \Var(Y^{(i)}) = \frac{e^{-2rT}}{2n}\left[\widehat{\sigma}^2 + \Cov(f(\mathbf{Z}), f(-\mathbf{Z}))\right].
+\]
+
+Si $\Cov(f(\mathbf{Z}), f(-\mathbf{Z})) < 0$ (ce qui est le cas pour l'option asiatique où la 
+fonction $f$ est monotone), alors $\Var(Y^{(i)}) < \widehat{\sigma}^2$ et le gain de précision 
+(variance ratio reduction -- VRR) est :
+
+\[
+  \text{VRR} = \frac{\widehat{\sigma}^2}{\Var(Y^{(i)})} > 1.
+\]
+\end{proposition}
+
+\subsubsection{Résultats numériques}
+
+Le tableau \ref{tab:anti} confirme que les variables antithétiques améliorent la précision, 
+mais de manière dépendante du prix d'exercice. Pour $K=0{,}8$, le VRR de ($\times 54{,}7$) 
+correspond à une réduction massive de la dispersion : la demi-largeur passe de $0{,}000712$ 
+à $0{,}000096$. En revanche, pour $K=1{,}2$, le gain reste modeste ($\times 2{,}0$), car la 
+plupart des trajectoires restent hors de la monnaie et le payoff est souvent nul.
+
+\begin{table}[h!]
+\centering
+\caption{Variables antithétiques --- comparaison avec le MC naif.}
+\begin{tabular}{ccccc}
+\toprule
+$K$ & $\widehat{C}_0^{\,\text{anti}}$ & $\pm\,\varepsilon_{95\%}$
+    & $\widehat{\sigma}^2$ & $\VRR$ \\
+\midrule
+\rowcolor{rowgray}
+$0{,}8$ & $0{,}203893$ & $0{,}000096$ & $2{,}41 \times 10^{-4}$ & $54{,}7\times$ \\
+$1{,}0$ & $0{,}048623$ & $0{,}000252$ & $1{,}65 \times 10^{-3}$ & $3{,}4\times$ \\
+\rowcolor{rowgray}
+$1{,}2$ & $0{,}003836$ & $0{,}000091$ & $2{,}15 \times 10^{-4}$ & $2{,}0\times$ \\
+\bottomrule
+\end{tabular}
+\label{tab:anti}
+\end{table}
+
+En pratique, cette réduction est significative pour des positions de grande taille : sur un 
+million de contrats, l'incertitude passe de l'ordre de $712$ unités à $96$ unités pour $K=0{,}8$,
+de $466$ à $252$ unités pour $K=1{,}0$, et de $129$ à $91$ unités pour $K=1{,}2$. Cela montre que 
+les variables antithétiques réduisent efficacement le risque de valorisation pour les options 
+profondes dans la monnaie, tandis que leur effet reste plus limité sur les options hors de la monnaie.
+
+% =============================================================================
+\subsection{Variable de contrôle}
+% =============================================================================
+
+\subsubsection{Principe de la méthode}
+
+Soit $f(X)$ une variable aléatoire dont on souhaite estimer l'espérance. On suppose 
+que l'espérance de $g(X)$ est connue, et on pose $m := \E[g(X)]$. Soit un réel $a$, 
+on considère l'estimateur :
+
+\[
+  \widehat{\theta}_{n}^{\text{CV},a} = \frac{1}{n} \sum_{k=1}^n \left[f(X_k) - a \bigl(g(X_k) - m\bigr)\right].
+\]
+Cet estimateur reste sans biais car
+\[
+  \E\bigl[\widehat{\theta}_{n}^{\text{CV},a}\bigr] = \E[f(X)] - a\bigl(\E[g(X)] - m\bigr) = \E[f(X)].
+\]
+La variance de l'estimateur est
+\[
+  \Var\bigl(\widehat{\theta}_{n}^{\text{CV},a}\bigr)
+  = \frac{1}{n} \Var\bigl(f(X) - a(g(X)-m)\bigr)
+  = \frac{1}{n} \left(\Var(f(X)) + a^2 \Var(g(X)) - 2a\Cov(f(X), g(X))\right).
+\]
+L'expression est un polynôme du second degré en $a$, et le minimum est atteint pour :
+\[
+  a^* = \frac{\Cov(f(X), g(X))}{\Var(g(X))}.
+\]
+En substituant $a^*$, la variance minimale devient :
+\[
+  \Var\bigl(\widehat{\theta}_{n}^{\text{CV},a^*}\bigr)
+  = \frac{1}{n} \Var(f(X)) \bigl(1 - \rho(f(X),g(X))^2\bigr),
+\]
+où $\rho(f(X),g(X))$ est le coefficient de corrélation linéaire entre $f(X)$ et $g(X)$.
+
+Ainsi, la réduction de variance est d'autant plus efficace que la corrélation est proche de 1. 
+Si $f$ et $g$ sont fortement positivement corrélées, la méthode de contrôle peut diminuer 
+la variance de l'estimateur de façon spectaculaire.
+
+\subsubsection{Choix de la variable de contrôle}
+On considère la variable de contrôle $g(\mathbf{Z}) = (\bar{S}_{\mathrm{geo}} - K)^+$ où
+$\bar{S}_{\mathrm{geo}} = \exp\!\left( \frac{1}{T} \int_0^T \log S_t \, \mathrm{d}t \right).$
+
+\begin{proposition}[Espérance de la variable de contrôle]
+\label{prop:geo}
+Dans le modèle de Black-Scholes, l'espérance de $g(\mathbf{Z})$ est donnée par une formule fermée et vaut :
+
+\[
+  \E[g(\mathbf{Z})] = e^{\mu + \sigma_g^2/2} \Phi(d_1) - K \Phi(d_2),
+\]
+où $\Phi$ est la fonction de répartition de la loi normale standard, et
+\[
+  d_1 = \frac{\mu + \sigma_g^2/2 - \log K}{\sigma_g}, \qquad d_2 = d_1 - \sigma_g.
+\]
+avec
+\[
+  \mu = \log S_0 + \left(r - \frac{\sigma^2}{2}\right) \frac{T}{2}, \qquad \sigma_g^2 = \frac{\sigma^2}{T^2} \cdot \frac{T^3}{3} = \frac{\sigma^2 T}{3}.
+\]
+ 
+\end{proposition}
+
+\begin{proof}
+
+Sous la mesure risque-neutre $\Q$, $S_t$ suit le modèle de Black-Scholes :
+\[
+  \log S_t = \log S_0 + \left(r - \frac{\sigma^2}{2}\right)t + \sigma W_t,
+\]
+où $W_t$ est un mouvement brownien standard. Par conséquent,
+\[
+  \int_0^T \log S_t \, \mathrm{d}t = T \log S_0 + \left(r - \frac{\sigma^2}{2}\right) \frac{T^2}{2} + \sigma \int_0^T W_t \, \mathrm{d}t.
+\]
+
+\textbf{Caractérisation de l'intégrale du mouvement brownien.}
+
+Montrons que $I := \int_0^T W_t \, \mathrm{d}t$ est un processus gaussien centré avec $\Var(I) = \frac{T^3}{3}$.
+
+\begin{itemize}
+  \item \textbf{Approximation par sommes de Riemann :} Pour une subdivision en $n$ intervalles de l'intervalle $[0,T]$, 
+  posons $t_k = \frac{kT}{n}$ ($k = 0, \ldots, n-1$). L'approximation de $I$ par les sommes de Riemann est :
+    \[
+      I_n := \sum_{k=0}^{n-1} W_{t_k} \cdot \Delta t = \frac{T}{n} \sum_{k=0}^{n-1} W_{t_k}.
+    \]
+    Chaque terme $W_{t_k}$ est suit une loi gaussienne centrée, donc $I_n$ est une somme finie de gaussiennes centrées. 
+    Par conséquent $I_n$ suit une loi normale que l'on peut exprimer comme suit : $I_n \sim \mathcal{N}(0, \sigma_n^2)$.
+
+  \item \textbf{Calcul de la variance de $I_n$ :}
+    \[
+      \Var(I_n) = \left(\frac{T}{n}\right)^2 \Var\left(\sum_{k=0}^{n-1} W_{t_k}\right)
+      = \left(\frac{T}{n}\right)^2 \sum_{k=0}^{n-1} \sum_{j=0}^{n-1} \E[W_{t_k} W_{t_j}].
+    \]
+    Par les propriétés du mouvement brownien, $\E[W_{t_k} W_{t_j}] = \min(t_k, t_j)$. Donc,
+    \[
+      \Var(I_n) = \left(\frac{T}{n}\right)^2 \sum_{k=0}^{n-1} \sum_{j=0}^{n-1} \min(t_k, t_j).
+    \]
+    On observe qu'il s'agit de la somme de Riemann pour l'intégrale double $\int_0^T \int_0^T \min(s,t) \, \mathrm{d}s \, \mathrm{d}t$.
+
+  \item \textbf{Calcul de l'intégrale double :} Calculons directement $\int_0^T \int_0^T \min(s,t) \, \mathrm{d}s \, \mathrm{d}t$.
+    Pour chaque $t \in [0,T]$ fixé, l'intégrale intérieure est :
+    \[
+      \int_0^T \min(s,t) \, \mathrm{d}s = \int_0^t s \, \mathrm{d}s + \int_t^T t \, \mathrm{d}s = \frac{t^2}{2} + t(T - t) = \frac{t^2}{2} + tT - t^2 = tT - \frac{t^2}{2}.
+    \]
+    Intégrons maintenant par rapport à $t$ :
+    \[
+      \int_0^T \left( tT - \frac{t^2}{2} \right) \mathrm{d}t = T \int_0^T t \, \mathrm{d}t - \frac{1}{2} \int_0^T t^2 \, \mathrm{d}t = T \cdot \frac{T^2}{2} - \frac{1}{2} \cdot \frac{T^3}{3} = \frac{T^3}{2} - \frac{T^3}{6} = \frac{T^3}{3}.
+    \]
+
+  \item \textbf{Convergence $L^2$ :} La somme de Riemann $I_n$ converge dans $L^2 $ vers $I = \int_0^T W_t \, \mathrm{d}t$.
+    Cette convergence $L^2$ est plus forte que la convergence en probabilité et implique la convergence en loi. Ainsi, on a :
+    \[
+      \Var(I) = \lim_{n \to \infty} \Var(I_n) = \frac{T^3}{3}.
+    \]
+
+    D'où, $I = \int_0^T W_t \, \mathrm{d}t \sim \mathcal{N}(0, \frac{T^3}{3})$. Finalement, on peut réécrire $\log \bar{S}_{\mathrm{geo}}$ comme suit :
+    \[
+      \log \bar{S}_{\mathrm{geo}} = \frac{1}{T} \int_0^T \log S_t \, \mathrm{d}t = \log S_0 + \left(r - \frac{\sigma^2}{2}\right) \frac{T}{2} + \frac{\sigma}{T} I
+    \]
+    Par suite en utilisant la distribution de $I$, on conclut que :
+    \[
+      \log \bar{S}_{\mathrm{geo}} \sim \mathcal{N}\left( \mu, \sigma_g^2 \right),
+    \]
+\end{itemize}
+
+
+\textbf{Calcul de l'espérance du payoff $g(\mathbf{Z})$.}
+
+Soit $X := \log \bar{S}_{\mathrm{geo}} \sim \mathcal{N}(\mu, \sigma_g^2)$. La variable de contrôle 
+se réécrit $g(\mathbf{Z}) = (e^X - K)^+$. L'espérance actualisé au taux sans risque de la variable 
+de contrôle peut être calculée explicitement en utilisant la formule de Black-Scholes 
+pour les options de type call sur une variable log-normale  comme suit :
+\[
+  \E[(e^X - K)^+] = e^{\mu + \sigma_g^2/2} \Phi(d_1) - K \Phi(d_2),
+\]
+\end{proof}
+
+Le paramètre $a$ utilisé dans la formule de l'estimateur de contrôle est estimé comme
+le coefficient de la régression linéaire de $f(\mathbf{Z})$ sur $g(\mathbf{Z})$ à partir 
+des simulations. 
+
+\begin{figure}[h!]
+\centering
+\includegraphics[width=0.7\linewidth]{figures/correlation_scatter.png}
+\caption{Nuage de points des payoffs arithmétique vs géométrique ($K=1{,}0$,
+         $n=5000$). La corrélation quasi parfaite ($\rho = 0{,}9997$) explique
+         le VRR exceptionnel de la variable de contrôle.}
+\label{fig:scatter}
+\end{figure}
+
+\subsubsection{Résultats numériques}
+
+Le tableau \ref{tab:cv} démontre l'efficacité spectaculaire de la variable de contrôle, 
+avec des facteurs de réduction de variance atteignant jusqu'à ($\times 1679$) pour les options 
+profondément dans la monnaie ($K=0{,}8$). Cette performance exceptionnelle s'explique par 
+la corrélation quasi-parfaite entre les payoffs arithmétique et géométrique comme en atteste la
+figure \ref{fig:scatter}. La variable de contrôle réduit la demi-largeur de l'IC d'un facteur
+$\approx 38$ par rapport à l'estimateur naïf ($0{,}000466 \to 0{,}000012$) pour $K=1{,}0$, ce 
+qui est équivalent à diviser le nombre de simulations par $38^2 \approx 1444$ pour obtenir 
+la même précision.
+
+Pour $K=1{,}2$, bien que le VRR reste impressionnant ($\times 196$), il est plus modeste en 
+raison d'une corrélation légèrement moindre ($0{,}9974$), car les options hors de la monnaie 
+voient leur payoff nul plus fréquemment, réduisant l'efficacité de la corrélation linéaire.
+Les valeurs du coefficient optimal $a^*$ sont proches de 1 confirmant que les deux payoffs 
+évoluent quasi proportionnellement.
+
+\begin{table}[h!]
+\centering
+\caption{Variable de controle --- resultats numeriques ($n=10^5$).}
+\begin{tabular}{cccccc}
+\toprule
+$K$ & $\widehat{C}_0^{\,\text{CV}}$ & $\pm\,\varepsilon_{95\%}$
+    & $\widehat{\sigma}^2$ & $\VRR$ & $\rho(f_a, f_g)$ \\
+\midrule
+\rowcolor{rowgray}
+$0{,}8$ & $0{,}203868$ & $0{,}000017$ & $7{,}85 \times 10^{-6}$
+         & $\mathbf{1679\times}$ & $0{,}9997$ \\
+$1{,}0$ & $0{,}048610$ & $0{,}000012$ & $3{,}91 \times 10^{-6}$
+         & $\mathbf{1443\times}$ & $0{,}9997$ \\
+\rowcolor{rowgray}
+$1{,}2$ & $0{,}003793$ & $0{,}000009$ & $2{,}23 \times 10^{-6}$
+         & $\mathbf{196\times}$ & $0{,}9974$ \\
+\bottomrule
+\end{tabular}
+\label{tab:cv}
+\end{table}
+
+En termes pratiques, cette méthode transforme l'estimation en un problème de haute précision : 
+sur un million de contrats, l'incertitude passe de l'ordre de $712$ unités (estimateur naïf) à 
+seulement $17$ unités pour $K=0{,}8$, de $466$ à $12$ unités pour $K=1{,}0$, et de $129$ 
+à $9$ unités pour $K=1{,}2$. Ces niveaux de précision permettent des décisions de couverture 
+et de valorisation avec une confiance quasi-certaine, éliminant pratiquement le risque 
+d'erreur de pricing dans les applications financières réelles. La variable de contrôle 
+représente ainsi l'aboutissement des techniques de réduction de variance pour ce type 
+d'options asiatiques.
+
+
+\subsection{Convergence}
+
+La figure \ref{fig:convergence} illustre un point fondamental : les trois méthodes 
+respectent la décroissance théorique de l'erreur $O(1/\sqrt{n})$, mais elles ne le font 
+pas au même niveau. 
+
+\begin{figure}[h]
+\centering
+\includegraphics[width=0.82\linewidth]{figures/convergence.png}
+\caption{Demi-largeur de l'IC à 95\,\% en fonction de $n$ ($K=1{,}0$). 
+         Toutes les méthodes suivent la pente $O(1/\sqrt{n})$,
+         mais à des niveaux radicalement différents.}
+\label{fig:convergence}
+\end{figure}
+
+Les droites sont parallèles, ce qui confirme que l'ordre de convergence 
+reste identique, tandis que l'écart vertical correspond à la variance résiduelle après 
+application de la technique de réduction de variance. Le calcul naïf apparaît ici comme 
+la courbe la plus élevée, l'estimateur antithétique la suit à une distance notable, 
+et la variable de contrôle se situe bien en dessous, 
+montrant un gain de précision de plusieurs ordres de grandeur pour un même nombre 
+de simulations. Cette visualisation rend explicite ce qui a déjà été observé dans les 
+tables : la réduction de variance permet d'atteindre la même demi-largeur d'IC avec 
+un nombre de tirages beaucoup plus modéré.
+
+
+% =============================================================================
+\section{Architecture technique}
+% =============================================================================
+
+\subsection{Stack technologique}
+
+Le projet est structuré en deux couches complémentaires :
+
+\begin{itemize}
+  \item \textbf{C++ (src/)} : cœur de calcul compilé avec \texttt{-O3 -march=native}
+        via CMake. Les trois estimateurs sont implémentés dans
+        \texttt{monte\_carlo.cpp} et exposés à Python via \texttt{pybind11}
+        (fichier \texttt{bindings.cpp}). Le gain en vitesse est de l'ordre
+        de $5$ à $15\times$ par rapport à NumPy.
+  \item \textbf{Python (python/)} : orchestration, visualisations Plotly
+        interactives, tests unitaires (pytest), benchmark.
+\end{itemize}
+
+\subsection{Instructions de build}
+
+\begin{lstlisting}[language=bash, caption={Build et execution}]
+# 1. Dependances Python
+pip install -r requirements.txt
+
+# 2. Build C++ via CMake
+mkdir build_dir && cd build_dir
+cmake .. -DCMAKE_BUILD_TYPE=Release
+cmake --build . -j4
+cd ..
+
+# 3. Execution (figures + tableau)
+python python/main.py
+
+# 4. Tests unitaires
+pytest python/tests/ -v
+
+# 5. Benchmark C++ vs NumPy
+python python/benchmark.py
+\end{lstlisting}
+
+\subsection{Suite de tests}
+
+La suite pytest couvre : reproductibilité (même seed = même résultat),
+monotonicité de l'estimateur géométrique en $K$, classement des variances
+(CV $<$ antithétiques $<$ naïf), et détection d'entrée invalide ($n$ impair
+pour les antithétiques).
+
+% =============================================================================
+\section{Conclusion}
+% =============================================================================
+
+Ce projet illustre quantitativement la puissance des techniques de réduction
+de variance en simulation de Monte Carlo :
+
+\begin{enumerate}
+  \item \textbf{Variables antithétiques} : sans hypothèse analytique,
+        gain de $\times 2$ à $\times 55$ selon le prix d'exercice.
+        Implémentation triviale, surcoût de calcul nul.
+  \item \textbf{Variable de contrôle géométrique} : exploitation de la
+        quasi-colinéarité ($\rho > 0{,}997$) entre payoffs arithmétique
+        et géométrique. Gain de $\times 196$ à $\times 1679$,
+        soit l'équivalent de diviser $n$ par plusieurs centaines.
+\end{enumerate}
+
+L'implémentation en C++ avec interface Python via pybind11 constitue
+une approche industrielle directement applicable au pricing en temps réel
+ou à la calibration de modèles.
+
+\subsection*{Extensions possibles}
+
+\begin{itemize}
+  \item \textbf{Quasi-Monte Carlo} : séquences de Sobol.
+  \item \textbf{GPU} : parallélisation via CUDA/OpenCL.
+\end{itemize}
+
+\bigskip
+\noindent\textbf{Code source :}
+\url{https://github.com/thibault-ai/monte-carlo-asian-option}
+
+% ── References ────────────────────────────────────────────────────────────────
+\newpage
+\begin{thebibliography}{9}
+
+\bibitem{baradel}
+  N. Baradel,
+  \textit{Methodes numeriques en finance},
+  Notes de cours, \url{https://nicolasbaradel.fr/enseignement/}.
+
+\bibitem{glasserman}
+  P. Glasserman,
+  \textit{Monte Carlo Methods in Financial Engineering},
+  Springer, 2003.
+
+\bibitem{hull}
+  J. Hull,
+  \textit{Options, Futures, and Other Derivatives}, 10e ed.,
+  Pearson, 2017.
+
+\bibitem{kemna}
+  A. G. Z. Kemna and A. C. F. Vorst,
+  ``A pricing method for options based on average asset values,''
+  \textit{Journal of Banking \& Finance}, vol. 14, no. 1, pp. 113--129, 1990.
+
+\end{thebibliography}
+
+\end{document}

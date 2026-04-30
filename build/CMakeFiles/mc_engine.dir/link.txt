@@ -1,0 +1,1 @@
+/usr/bin/c++ -O3 -march=native -DNDEBUG -arch arm64 -bundle -Wl,-headerpad_max_install_names -Xlinker -undefined -Xlinker dynamic_lookup -flto -o /Users/ordi/Github_projects/MC_Variance_R/python/mc_engine.cpython-314-darwin.so CMakeFiles/mc_engine.dir/src/bindings.cpp.o  libmc_core.a

@@ -1,0 +1,8 @@
+/Users/ordi/Github_projects/MC_Variance_R/build/temp.macosx-10.15-universal2-cpython-314/mc_engine/CMakeFiles/mc_core.dir
+/Users/ordi/Github_projects/MC_Variance_R/build/temp.macosx-10.15-universal2-cpython-314/mc_engine/CMakeFiles/mc_engine.dir
+/Users/ordi/Github_projects/MC_Variance_R/build/temp.macosx-10.15-universal2-cpython-314/mc_engine/CMakeFiles/edit_cache.dir
+/Users/ordi/Github_projects/MC_Variance_R/build/temp.macosx-10.15-universal2-cpython-314/mc_engine/CMakeFiles/rebuild_cache.dir
+/Users/ordi/Github_projects/MC_Variance_R/build/temp.macosx-10.15-universal2-cpython-314/mc_engine/CMakeFiles/list_install_components.dir
+/Users/ordi/Github_projects/MC_Variance_R/build/temp.macosx-10.15-universal2-cpython-314/mc_engine/CMakeFiles/install.dir
+/Users/ordi/Github_projects/MC_Variance_R/build/temp.macosx-10.15-universal2-cpython-314/mc_engine/CMakeFiles/install/local.dir
+/Users/ordi/Github_projects/MC_Variance_R/build/temp.macosx-10.15-universal2-cpython-314/mc_engine/CMakeFiles/install/strip.dir
