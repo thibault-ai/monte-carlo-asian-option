@@ -125,7 +125,7 @@ Interactive HTML figures are available in `docs/figures/`:
 
 Full derivations are in [`docs/rapport.pdf`](docs/rapport.pdf), including:
 - Closed-form price of the discrete geometric Asian call (Proposition 2)
-- Optimal control variate coefficient $c^* = \text{Cov}(f_a, f_g) / \text{Var}(f_g)$
+- Optimal control variate coefficient $a^* = \text{Cov}(f_a, f_g) / \text{Var}(f_g)$
 - Residual variance formula $\text{Var}(C^{\text{CV}}) = \text{Var}(f_a)(1 - \rho^2)$
 
 ---
