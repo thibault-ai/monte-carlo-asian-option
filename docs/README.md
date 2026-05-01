@@ -28,8 +28,8 @@ No closed-form solution exists — Monte Carlo is the natural approach.
 | Method | Core idea | Typical VRR |
 |--------|-----------|-------------|
 | **Naive MC** | i.i.d. trajectories | 1× (baseline) |
-| **Antithetic variates** | Pair each path `Z` with `−Z` | 3–5× |
-| **Control variate** | Use geometric Asian (closed-form) as control | 50–200× |
+| **Antithetic variates** | Pair each path `Z` with `−Z` | 2–54× |
+| **Control variate** | Use geometric Asian (closed-form) as control | 196–1400× |
 
 **VRR** = Variance Reduction Ratio vs naive MC.
 The control variate exploits the near-perfect correlation (ρ ≈ 0.99) between
@@ -106,8 +106,7 @@ Results are saved to `docs/figures/results_table.csv` after running `main.py`.
 Interactive HTML figures are available in `docs/figures/`:
 - `estimator_comparison.html` — price estimates with 95% CI per method & strike
 - `confidence_intervals.html` — horizontal CI plot
-- `variance_reduction.html` — VRR heatmap
-- `convergence.html` — half-width vs n (log-log)
+- `convergence.html` — half-width vs n
 
 ---
 
